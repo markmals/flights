@@ -1,116 +1,105 @@
 # flights
 
-A TypeScript CLI over [SerpAPI's Google Flights engine](https://serpapi.com/google-flights-api).
+`flights` searches Google Flights through [SerpAPI's Google Flights engine](https://serpapi.com/google-flights-api). It does two things:
 
-Two commands:
+- `flights search` sends one search, with an argument for every parameter SerpAPI documents: routes, dates, trip types including multi-city legs, passengers, filters, airlines, time windows, emissions, localization, and the tokens that fetch return flights and booking options.
+- `flights scan` finds a trip that meets price and stop criteria across several months, including open jaws that fly into one city and home from another. SerpAPI searches one date at a time, so a scan sends one search per outbound date, trip length, and orientation, under a credit budget, then filters and ranks what it found.
 
-- **`flights search`** — one faithful request; a flag for **every** documented API option.
-- **`flights scan`** — search a trip meeting criteria (price, stops, open-jaw cities) across **several months**, under a credit budget.
+It is built for coding agents first and people second. Every operation is discoverable from the binary: search for a command, inspect its full contract, preview it with `--dry-run`, run it, and verify the result. Results are JSON on stdout, errors are structured JSON on stderr with stable exit statuses, and nothing prompts.
 
-Runs on Node's native TypeScript — no build step, zero runtime dependencies.
+This is a Rust rewrite of [NSExceptional/flights](https://github.com/NSExceptional/flights), a TypeScript CLI by Tanner Bennett, on an agent-first command contract.
 
-## Setup
+## Install
 
-Requires Node ≥ 23.6 (uses native `.ts` execution). Get a key at
-[serpapi.com/manage-api-key](https://serpapi.com/manage-api-key) and export it:
-
-```sh
-export SERPAPI_API_KEY="your-key"   # reused by any SerpAPI-backed tool
-```
-
-(Or pass `--api-key` per call.) Then run directly, or link it:
+Releases are not published yet. Build from source with [Mise](https://mise.jdx.dev):
 
 ```sh
-node src/cli.ts search --from AUS --to LHR --depart 2026-09-10 --return 2026-09-20
-npm link            # makes `flights` available on your PATH
-flights help
+mise trust && mise install
+cargo install --locked --path crates/flights
 ```
 
-Each **non-cached** request costs one SerpAPI search credit (results are cached ~1h, so
-repeats are free). `scan` can issue many requests — see [Credits & budget](#credits--budget).
+Once a release is published: `mise use github:markmals/flights`.
 
-## `flights search`
+## Set up SerpAPI
 
-One request, one credit. Every flag maps to a documented `google_flights` parameter;
-run `flights help search` for the full list. Highlights:
+Get a key at [serpapi.com/manage-api-key](https://serpapi.com/manage-api-key) and export it. Any SerpAPI-backed tool can share the variable.
 
 ```sh
-# Round trip, nonstop, cheapest first
-flights search --from AUS --to LHR --depart 2026-09-10 --return 2026-09-20 \
-  --max-stops nonstop --sort price
-
-# Fly into ANY of several nearby airports (comma = OR)
-flights search --from AUS --to MXP,BGY,LIN --depart 2026-09-10 --return 2026-09-20
-
-# Open jaw / multi-city: into Paris, home from Tokyo
-flights search --type multi --leg AUS:CDG:2026-09-10 --leg NRT:AUS:2026-09-24
-
-# Business class, 2 adults, exclude a connection, cap price, JSON out
-flights search --from AUS --to NRT --depart 2026-09-10 --return 2026-09-24 \
-  --class business --adults 2 --exclude-conns LAX --max-price 4000 --out json
+export SERPAPI_API_KEY=...
+flights context show      # the endpoint, and whether the key is set
+flights account show      # searches left this month; free
 ```
 
-Trip types: `--type round` (default), `oneway`, or `multi` (needs `--leg`). Filters,
-airlines, times, passengers, emissions, tokens, localization, and advanced flags
-(`--deep`, `--show-hidden`, `--no-cache`, …) are all exposed. The CLI validates the
-documented interactions (e.g. `--return` only for round trips; `--include-airlines`
-vs `--exclude-airlines` are mutually exclusive) before spending a credit.
+A search costs one SerpAPI credit. SerpAPI answers the same search within an hour from its cache for free, and rejected requests cost nothing. Discovery and `--dry-run` need no key and send nothing.
 
-`--out table` (default) prints a human summary; `--out json` / `--raw` prints the raw
-SerpAPI response for scripting.
-
-## `flights scan`
-
-The Google Flights API has **no date-range search** — each request is a single date. `scan`
-expands a window into `(outbound dates × trip lengths × open-jaw orientations)`, runs one
-request per tuple under a budget, then post-filters and ranks.
-
-### Open jaw across months (the motivating case)
-
-> Fly to a country, in through one city and out through another, cheapest over a few months,
-> ≤ 1 stop, under a price ceiling.
+## Use
 
 ```sh
-flights scan --home AUS --cities DUB,SNN --open-jaw \
-  --months 2026-09..2026-11 --nights 10-14 --dow fri,sat \
-  --max-stops 1 --max-price 900 --top 20 --dry-run
+flights --help
+flights cli search "cheapest trip over several months"    # find the command for a task
+flights schema scan                                        # its arguments, errors, and result schema
+
+# One round trip, nonstop, cheapest first
+flights search --from AUS --to LHR --depart 2027-03-10 --return 2027-03-20 --max-stops nonstop --sort price
+
+# Fly into any of three Milan airports
+flights search --from AUS --to MXP,BGY,LIN --depart 2027-03-10 --return 2027-03-20
+
+# An open jaw as a multi-city trip: into Paris, home from Tokyo
+flights search --leg AUS:CDG:2027-03-10 --leg NRT:AUS:2027-03-24
+
+# Into Ireland through Dublin or Shannon and home through the other, any Friday or Saturday
+# from March to May, 10 to 14 nights, one stop at most, under $900: preview, then run
+flights scan --home AUS --cities DUB,SNN --open-jaw --months 2027-03..2027-05 --nights 10-14 \
+  --dow fri,sat --max-stops 1 --max-price 900 --top 20 --dry-run
+flights scan --home AUS --cities DUB,SNN --open-jaw --months 2027-03..2027-05 --nights 10-14 \
+  --dow fri,sat --max-stops 1 --max-price 900 --top 20 --max-credits 300 --output text
 ```
 
-`--cities DUB,SNN --open-jaw` searches **both** orientations (in DUB / out SNN, and the
-reverse) as multi-city itineraries, so you see whichever direction is cheaper. Drop
-`--dry-run` to actually run it; add `--baseline` to also price the straight round trips for
-comparison. For a fixed open jaw (always into A, out of B) use `--into A --outof B`.
+Every result has `--output text` for people; `search`, `scan` and `archive get` also have `--output csv`, one itinerary per row. `flights docs search "<topic>"` searches the documentation built into the binary, and the [CLI reference](crates/flights/docs/cli.md) documents every command; it is generated from the command registry.
 
-### Options
+A scan refuses a plan of more searches than `--max-credits` (300 by default). `--dry-run` reports the plan's size first. A search that fails during a scan is skipped and listed under `failures`, and the rest still count.
 
-- **Route:** `--home`, `--cities`, `--open-jaw`, `--into`/`--outof`, `--baseline`
-- **Dates:** `--months YYYY-MM..YYYY-MM` or `--from-date`/`--to-date`; `--nights N|LO-HI`
-  (omit for a one-way scan); `--dow fri,sat`; `--depart-times`
-- **Server-side filters:** `--max-price`, `--max-stops`, `--class`,
-  `--include-airlines`/`--exclude-airlines`, `--currency`, `--gl`, `--hl`
-- **Post filters (client-side, what the API can't do):** `--exact-stops` (the API only does
-  "N or fewer"), `--max-total-duration`, `--max-layover`
-- **Run & output:** `--concurrency` (default 6), `--max-credits` (default 300), `--dry-run`,
-  `--top N`, `--per-date`, `--sort price|duration|stops`, `--out table|json|csv`
+## Develop
 
-Run `flights help scan` for the annotated list.
-
-### Credits & budget
-
-Scan cost is multiplicative: `outbound_dates × nights_values × orientations`. A casual
-3-month open-jaw scan can be hundreds of requests, so:
-
-- **Always `--dry-run` first** — it prints the exact request count and estimated credits and exits.
-- `scan` **refuses** to run a plan larger than `--max-credits` (default 300); raise it
-  deliberately or narrow the window (`--dow`, `--nights`, fewer months).
-- Cache hits are free, so re-running the same grid costs nothing.
-
-## Development
+Prerequisites: [Mise](https://mise.jdx.dev) 2026.11.9 or newer. It installs Rust, Workbench, hk, Beads, dprint, Knope and the other tools `mise.toml` pins.
 
 ```sh
-npm install       # dev deps only (typescript, @types/node)
-npm run typecheck # tsc --noEmit
-npm test          # node --test
+mise trust && mise install
+mise run setup            # crates, Beads, git hooks
+mise run check            # the gate CI runs: tests, rustdoc, formatting, Clippy, workflows, records
 ```
 
-No runtime dependencies — the CLI uses the built-in `fetch` and `node:util`.
+| Task                             | What it does                                              |
+| -------------------------------- | --------------------------------------------------------- |
+| `mise run dev -- <args>`         | Run the CLI from source                                   |
+| `mise run test`                  | Unit tests and tests that run the binary                  |
+| `mise run fmt`                   | Format everything (dprint, rustfmt)                       |
+| `mise run lint`                  | Clippy over every target, warnings as errors              |
+| `mise run cli:reference`         | Regenerate `crates/flights/docs/cli.md` from the registry |
+| `mise run package [-- <target>]` | Build a release archive into `artifacts/`                 |
+| `mise run status`                | Where the work stands in the Workbench process            |
+
+The tests run the binary against a fake SerpAPI on a local port and never spend credits.
+
+## Layout
+
+```text
+crates/flights/
+  src/registry.rs       the command contract every interface is generated from
+  src/commands/         each resource's commands: cli, schema, docs, context, search, scan, archive, account
+  src/query.rs          every SerpAPI parameter, and the rules between them
+  src/serpapi.rs        requests, retries, and how SerpAPI's failures map to error codes
+  src/scan/             a scan's date window, plan, run, ranking, and report
+  docs/                 Markdown built into the binary for `docs search`
+  tests/cli/            tests that run the binary against a fake SerpAPI
+xtask/                  release helper: archives and the Homebrew formula
+```
+
+## Releasing
+
+Every pull request carries a Knope change file (`workbench change-files create`) or a `Release-Note: none` trailer. On `main`, the Prepare release workflow keeps a release pull request open; merging it runs the gate, builds, smoke-tests and attests the five archives, runs `knope release` to tag `v<version>` and publish the GitHub release with the archives, and then pushes the Homebrew formula to `markmals/homebrew-tap` when the repository variable `HOMEBREW_TAP` is `true` (otherwise that job is skipped).
+
+The first release is 0.1.0, whatever its change files say: until a release reaches the repository variable `RELEASE_VERSION` (0.1.0 when unset), the Prepare release workflow uses that variable as the next version. Set it to `1.0.0` to declare a stable release.
+
+Credentials: publishing the GitHub release uses the workflow's built-in `GITHUB_TOKEN`; no stored secret is needed. The Homebrew job alone uses the `homebrew` GitHub environment, which holds `HOMEBREW_TAP_TOKEN`: create that environment under Settings → Environments, restrict its deployment branches to `main`, add a fine-grained token with contents write access to `markmals/homebrew-tap` only as its `HOMEBREW_TAP_TOKEN` secret, then set the repository variable `HOMEBREW_TAP` to `true`.

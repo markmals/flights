@@ -1,0 +1,38 @@
+[package]
+name = "flights"
+# Knope owns this version (knope.toml); change it only through a release.
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Agent-first command-line tool that searches Google Flights through SerpAPI"
+
+# The library holds the commands so tests can reach the registry and parser in-process; the
+# binary is a shell around `flights::app::run`.
+[lib]
+name = "flights"
+path = "src/lib.rs"
+
+[[bin]]
+name = "flights"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["string"] }
+jiff = { version = "1.0", default-features = false, features = ["std"] }
+schemars = "1.2"
+serde = { version = "1.0", features = ["derive"] }
+# `preserve_order` writes JSON fields in declaration order: `status` before the rest of a result,
+# and an error's `code` and `message` before its `details`.
+serde_json = { version = "1.0", features = ["preserve_order"] }
+# Rustls with aws-lc-rs and the Mozilla root certificates compiled in: no system TLS library on
+# any target, so the static musl builds reach SerpAPI too.
+ureq = "3.6"
+
+[dev-dependencies]
+jsonschema = { version = "0.61", default-features = false }
+tempfile = "3.27"
+
+[lints]
+workspace = true

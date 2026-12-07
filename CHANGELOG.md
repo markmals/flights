@@ -1,8 +1,8 @@
----
-default: minor
----
+## 0.1.0 (2026-12-07)
 
-# Rewrite flights as an agent-first Rust command-line tool
+### Features
+
+#### Rewrite flights as an agent-first Rust command-line tool
 
 `flights search` and `flights scan` keep every option of the TypeScript version, now in one Rust binary that writes JSON results, reports structured errors with stable exit statuses, and previews every command that spends SerpAPI credits with `--dry-run`.
 
